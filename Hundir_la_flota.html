@@ -1,0 +1,1053 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Hundir la Flota</title>
+<link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Orbitron:wght@400;700;900&display=swap" rel="stylesheet">
+<style>
+:root {
+  --bg: #0a0e17;
+  --bg2: #0d1321;
+  --grid-bg: #0a1628;
+  --grid-line: #1a3a5c;
+  --water: #0d2137;
+  --water-hover: #153a5c;
+  --hit: #ff3d3d;
+  --hit-glow: rgba(255, 61, 61, 0.5);
+  --miss: #2a4a6a;
+  --ship: #00e5ff;
+  --ship-glow: rgba(0, 229, 255, 0.3);
+  --sunk: #ff6b00;
+  --sunk-glow: rgba(255, 107, 0, 0.4);
+  --text: #a0c4e8;
+  --text-bright: #e0f0ff;
+  --accent: #00e5ff;
+  --accent2: #00ff88;
+  --danger: #ff3d3d;
+  --font-mono: 'Share Tech Mono', monospace;
+  --font-display: 'Orbitron', sans-serif;
+}
+
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-mono);
+  min-height: 100vh;
+  overflow-x: hidden;
+}
+
+/* Scanline overlay */
+body::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  background: repeating-linear-gradient(
+    0deg,
+    transparent,
+    transparent 2px,
+    rgba(0, 229, 255, 0.015) 2px,
+    rgba(0, 229, 255, 0.015) 4px
+  );
+  pointer-events: none;
+  z-index: 9999;
+}
+
+/* Radar sweep bg */
+.radar-bg {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  width: 800px;
+  height: 800px;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: conic-gradient(
+    from 0deg,
+    transparent 0deg,
+    rgba(0, 229, 255, 0.04) 30deg,
+    transparent 60deg
+  );
+  animation: radarSweep 6s linear infinite;
+  pointer-events: none;
+  z-index: 0;
+  opacity: 0.5;
+}
+
+@keyframes radarSweep {
+  to { transform: translate(-50%, -50%) rotate(360deg); }
+}
+
+.game-container {
+  position: relative;
+  z-index: 1;
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 20px;
+}
+
+/* Header */
+.header {
+  text-align: center;
+  padding: 20px 0 10px;
+}
+
+.header h1 {
+  font-family: var(--font-display);
+  font-size: 2rem;
+  font-weight: 900;
+  letter-spacing: 6px;
+  text-transform: uppercase;
+  color: var(--accent);
+  text-shadow: 0 0 30px var(--ship-glow), 0 0 60px rgba(0,229,255,0.15);
+  animation: titlePulse 3s ease-in-out infinite;
+}
+
+@keyframes titlePulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.85; text-shadow: 0 0 40px var(--ship-glow), 0 0 80px rgba(0,229,255,0.25); }
+}
+
+.header .subtitle {
+  font-size: 0.75rem;
+  letter-spacing: 4px;
+  color: var(--text);
+  margin-top: 4px;
+  opacity: 0.6;
+}
+
+/* Status bar */
+.status-bar {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 30px;
+  margin: 12px 0;
+  padding: 10px 20px;
+  background: linear-gradient(90deg, transparent, rgba(0,229,255,0.05), transparent);
+  border-top: 1px solid rgba(0,229,255,0.1);
+  border-bottom: 1px solid rgba(0,229,255,0.1);
+}
+
+.status-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.8rem;
+}
+
+.status-item .label { color: var(--text); opacity: 0.6; text-transform: uppercase; letter-spacing: 2px; font-size: 0.65rem; }
+.status-item .value { color: var(--accent); font-family: var(--font-display); font-size: 0.9rem; }
+.status-item.danger .value { color: var(--danger); }
+
+/* Phase indicator */
+.phase-bar {
+  text-align: center;
+  margin: 8px 0 14px;
+}
+
+.phase-text {
+  font-family: var(--font-display);
+  font-size: 0.85rem;
+  letter-spacing: 3px;
+  padding: 6px 24px;
+  display: inline-block;
+  border: 1px solid var(--accent);
+  color: var(--accent);
+  background: rgba(0, 229, 255, 0.05);
+  animation: phaseBlink 2s ease-in-out infinite;
+}
+
+.phase-text.enemy-turn {
+  border-color: var(--danger);
+  color: var(--danger);
+  background: rgba(255, 61, 61, 0.05);
+  animation: phaseBlinkRed 1.5s ease-in-out infinite;
+}
+
+.phase-text.setup {
+  border-color: var(--accent2);
+  color: var(--accent2);
+  background: rgba(0, 255, 136, 0.05);
+}
+
+@keyframes phaseBlink {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.7; }
+}
+@keyframes phaseBlinkRed {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.6; }
+}
+
+/* Boards container */
+.boards {
+  display: flex;
+  gap: 30px;
+  justify-content: center;
+  flex-wrap: wrap;
+}
+
+.board-wrapper {
+  flex: 0 0 auto;
+}
+
+.board-title {
+  font-family: var(--font-display);
+  font-size: 0.7rem;
+  letter-spacing: 3px;
+  text-transform: uppercase;
+  text-align: center;
+  margin-bottom: 8px;
+  color: var(--text);
+  opacity: 0.7;
+}
+
+.board-title.you { color: var(--accent); opacity: 1; }
+.board-title.enemy { color: var(--danger); opacity: 1; }
+
+/* Grid */
+.grid-container {
+  position: relative;
+  background: var(--grid-bg);
+  border: 1px solid var(--grid-line);
+  padding: 2px;
+  box-shadow: 0 0 30px rgba(0,0,0,0.5), inset 0 0 30px rgba(0,0,0,0.3);
+}
+
+.grid-container::before {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  border: 1px solid var(--accent);
+  opacity: 0.15;
+  pointer-events: none;
+}
+
+.grid {
+  display: grid;
+  gap: 1px;
+}
+
+.grid.size-10 {
+  grid-template-columns: 28px repeat(10, 38px);
+  grid-template-rows: 28px repeat(10, 38px);
+}
+
+.grid-header {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.65rem;
+  color: var(--text);
+  opacity: 0.5;
+  font-family: var(--font-display);
+  letter-spacing: 1px;
+}
+
+.cell {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--water);
+  cursor: default;
+  transition: background 0.2s, box-shadow 0.2s;
+  overflow: hidden;
+}
+
+/* Water ripple effect */
+.cell::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(135deg, rgba(0,229,255,0.03) 0%, transparent 50%);
+  pointer-events: none;
+}
+
+.cell.clickable {
+  cursor: crosshair;
+}
+
+.cell.clickable:hover {
+  background: var(--water-hover);
+  box-shadow: inset 0 0 15px rgba(0, 229, 255, 0.15);
+}
+
+.cell.ship {
+  background: linear-gradient(135deg, #0a2a4a, #0d3a5a);
+  box-shadow: inset 0 0 10px var(--ship-glow);
+}
+
+.cell.ship::after {
+  content: '';
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--ship);
+  box-shadow: 0 0 8px var(--ship-glow);
+  opacity: 0.8;
+}
+
+.cell.hit {
+  background: radial-gradient(circle, #3a1010, #1a0505);
+  animation: hitFlash 0.4s ease-out;
+}
+
+.cell.hit::after {
+  content: '✕';
+  font-size: 18px;
+  font-weight: 900;
+  color: var(--hit);
+  text-shadow: 0 0 10px var(--hit-glow);
+  animation: hitAppear 0.3s ease-out;
+}
+
+.cell.sunk {
+  background: radial-gradient(circle, #2a1500, #1a0a00);
+}
+
+.cell.sunk::after {
+  content: '✕';
+  font-size: 18px;
+  font-weight: 900;
+  color: var(--sunk);
+  text-shadow: 0 0 12px var(--sunk-glow);
+}
+
+.cell.miss {
+  background: var(--water);
+}
+
+.cell.miss::after {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--miss);
+  opacity: 0.6;
+  animation: missAppear 0.3s ease-out;
+}
+
+/* Setup phase: ship preview */
+.cell.preview {
+  background: rgba(0, 229, 255, 0.15);
+  box-shadow: inset 0 0 15px var(--ship-glow);
+}
+
+.cell.preview-invalid {
+  background: rgba(255, 61, 61, 0.15);
+  box-shadow: inset 0 0 15px var(--hit-glow);
+}
+
+@keyframes hitFlash {
+  0% { background: radial-gradient(circle, rgba(255,61,61,0.4), #1a0505); }
+  100% { background: radial-gradient(circle, #3a1010, #1a0505); }
+}
+
+@keyframes hitAppear {
+  0% { transform: scale(2); opacity: 0; }
+  100% { transform: scale(1); opacity: 1; }
+}
+
+@keyframes missAppear {
+  0% { transform: scale(0); }
+  100% { transform: scale(1); }
+}
+
+/* Ship indicator */
+.ships-remaining {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 8px;
+  min-height: 22px;
+}
+
+.ship-indicator {
+  display: flex;
+  gap: 2px;
+  opacity: 0.5;
+  transition: opacity 0.3s;
+}
+
+.ship-indicator.alive { opacity: 1; }
+
+.ship-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 1px;
+  background: var(--accent);
+  box-shadow: 0 0 4px var(--ship-glow);
+}
+
+.ship-indicator:not(.alive) .ship-dot {
+  background: var(--danger);
+  box-shadow: 0 0 4px var(--hit-glow);
+  opacity: 0.4;
+}
+
+/* Log */
+.log-container {
+  margin-top: 16px;
+  padding: 10px 16px;
+  background: rgba(0,0,0,0.3);
+  border: 1px solid rgba(0,229,255,0.08);
+  max-height: 120px;
+  overflow-y: auto;
+  font-size: 0.75rem;
+  line-height: 1.6;
+}
+
+.log-container::-webkit-scrollbar { width: 4px; }
+.log-container::-webkit-scrollbar-track { background: transparent; }
+.log-container::-webkit-scrollbar-thumb { background: var(--grid-line); }
+
+.log-entry { opacity: 0.7; }
+.log-entry:last-child { opacity: 1; }
+.log-entry .hit-text { color: var(--hit); }
+.log-entry .miss-text { color: var(--miss); }
+.log-entry .sunk-text { color: var(--sunk); font-weight: bold; }
+.log-entry .cpu-label { color: var(--danger); }
+.log-entry .player-label { color: var(--accent); }
+
+/* Setup controls */
+.setup-controls {
+  text-align: center;
+  margin-top: 12px;
+  display: flex;
+  gap: 12px;
+  justify-content: center;
+  flex-wrap: wrap;
+}
+
+.btn {
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+  padding: 8px 20px;
+  border: 1px solid var(--accent);
+  background: rgba(0, 229, 255, 0.08);
+  color: var(--accent);
+  cursor: pointer;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+  transition: all 0.2s;
+}
+
+.btn:hover {
+  background: rgba(0, 229, 255, 0.18);
+  box-shadow: 0 0 20px rgba(0,229,255,0.15);
+}
+
+.btn.danger {
+  border-color: var(--danger);
+  color: var(--danger);
+  background: rgba(255, 61, 61, 0.08);
+}
+.btn.danger:hover {
+  background: rgba(255, 61, 61, 0.18);
+  box-shadow: 0 0 20px rgba(255,61,61,0.15);
+}
+
+.btn.success {
+  border-color: var(--accent2);
+  color: var(--accent2);
+  background: rgba(0, 255, 136, 0.08);
+}
+.btn.success:hover {
+  background: rgba(0, 255, 136, 0.18);
+  box-shadow: 0 0 20px rgba(0,255,136,0.15);
+}
+
+/* Game over overlay */
+.overlay {
+  display: none;
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.85);
+  z-index: 100;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+}
+
+.overlay.active { display: flex; }
+
+.overlay h2 {
+  font-family: var(--font-display);
+  font-size: 2.2rem;
+  letter-spacing: 6px;
+  margin-bottom: 10px;
+  animation: titlePulse 2s ease-in-out infinite;
+}
+
+.overlay.win h2 { color: var(--accent2); text-shadow: 0 0 40px rgba(0,255,136,0.4); }
+.overlay.lose h2 { color: var(--danger); text-shadow: 0 0 40px var(--hit-glow); }
+
+.overlay p {
+  font-size: 0.85rem;
+  margin-bottom: 24px;
+  opacity: 0.7;
+}
+
+/* Responsive */
+@media (max-width: 900px) {
+  .boards { flex-direction: column; align-items: center; }
+  .grid.size-10 {
+    grid-template-columns: 24px repeat(10, 30px);
+    grid-template-rows: 24px repeat(10, 30px);
+  }
+  .header h1 { font-size: 1.3rem; letter-spacing: 3px; }
+}
+</style>
+</head>
+<body>
+
+<div class="radar-bg"></div>
+
+<div class="game-container" id="app">
+  <div class="header">
+    <h1>Hundir la Flota</h1>
+    <div class="subtitle">Sistema de Combate Naval</div>
+  </div>
+
+  <div class="status-bar">
+    <div class="status-item"><span class="label">Turno</span><span class="value" id="turnCount">0</span></div>
+    <div class="status-item"><span class="label">Tus barcos</span><span class="value" id="playerShipsLeft">5</span></div>
+    <div class="status-item danger"><span class="label">Barcos CPU</span><span class="value" id="cpuShipsLeft">5</span></div>
+  </div>
+
+  <div class="phase-bar">
+    <span class="phase-text setup" id="phaseText">FASE DE DESPLIEGUE — Coloca tus barcos</span>
+  </div>
+
+  <div class="boards">
+    <div class="board-wrapper">
+      <div class="board-title you">⟨ Tu Flota ⟩</div>
+      <div class="grid-container">
+        <div class="grid size-10" id="playerGrid"></div>
+      </div>
+      <div class="ships-remaining" id="playerShipsVis"></div>
+    </div>
+    <div class="board-wrapper">
+      <div class="board-title enemy">⟨ Radar Enemigo ⟩</div>
+      <div class="grid-container">
+        <div class="grid size-10" id="enemyGrid"></div>
+      </div>
+      <div class="ships-remaining" id="cpuShipsVis"></div>
+    </div>
+  </div>
+
+  <div class="setup-controls" id="setupControls">
+    <button class="btn" id="rotateBtn" onclick="toggleOrientation()">↻ Rotar</button>
+    <button class="btn success" id="randomBtn" onclick="randomPlaceAll()">⚡ Aleatorio</button>
+    <button class="btn danger" id="resetBtn" onclick="resetSetup()">✖ Reiniciar</button>
+  </div>
+
+  <div class="log-container" id="logContainer"></div>
+</div>
+
+<div class="overlay" id="gameOverOverlay">
+  <h2 id="gameOverTitle"></h2>
+  <p id="gameOverSub"></p>
+  <button class="btn success" onclick="location.reload()">⟳ Nueva Partida</button>
+</div>
+
+<script>
+// ======== GAME CONFIG ========
+const SIZE = 10;
+const SHIPS = [5, 4, 3, 3, 2];
+const SHIP_NAMES = ['Portaaviones', 'Acorazado', 'Submarino', 'Destructor', 'Patrullera'];
+
+// ======== STATE ========
+let phase = 'setup'; // setup | playing | gameover
+let playerBoard = [];
+let cpuBoard = [];
+let playerShips = []; // [{coords: Set, sunk: false}, ...]
+let cpuShips = [];
+let playerHits = new Set();
+let cpuHits = new Set();
+let enemyView = []; // what player knows about cpu board
+let cpuAI = null;
+let currentShipIndex = 0;
+let horizontal = true;
+let turnNumber = 0;
+let isPlayerTurn = true;
+let playerSunkCount = 0;
+let cpuSunkCount = 0;
+
+// ======== HELPERS ========
+function key(r, c) { return `${r},${c}`; }
+function parseKey(k) { const p = k.split(','); return [+p[0], +p[1]]; }
+function inBounds(r, c) { return r >= 0 && r < SIZE && c >= 0 && c < SIZE; }
+function coordStr(r, c) { return `${String.fromCharCode(65 + r)}${c + 1}`; }
+
+function createEmptyBoard() {
+  return Array.from({length: SIZE}, () => Array(SIZE).fill('water'));
+}
+
+function canPlace(board, r, c, len, horiz) {
+  const dr = horiz ? 0 : 1, dc = horiz ? 1 : 0;
+  for (let i = 0; i < len; i++) {
+    const rr = r + dr * i, cc = c + dc * i;
+    if (!inBounds(rr, cc) || board[rr][cc] !== 'water') return false;
+  }
+  return true;
+}
+
+function placeShip(board, r, c, len, horiz) {
+  const dr = horiz ? 0 : 1, dc = horiz ? 1 : 0;
+  const coords = new Set();
+  for (let i = 0; i < len; i++) {
+    const rr = r + dr * i, cc = c + dc * i;
+    board[rr][cc] = 'ship';
+    coords.add(key(rr, cc));
+  }
+  return coords;
+}
+
+function randomPlaceShips(board) {
+  const ships = [];
+  for (const len of SHIPS) {
+    let placed = false;
+    while (!placed) {
+      const horiz = Math.random() < 0.5;
+      const r = Math.floor(Math.random() * SIZE);
+      const c = Math.floor(Math.random() * SIZE);
+      if (canPlace(board, r, c, len, horiz)) {
+        const coords = placeShip(board, r, c, len, horiz);
+        ships.push({ coords, sunk: false });
+        placed = true;
+      }
+    }
+  }
+  return ships;
+}
+
+// ======== CPU AI ========
+class CPU {
+  constructor() {
+    this.available = new Set();
+    for (let r = 0; r < SIZE; r++)
+      for (let c = 0; c < SIZE; c++)
+        this.available.add(key(r, c));
+    this.targets = [];
+  }
+
+  nextShot() {
+    while (this.targets.length) {
+      const k = this.targets.shift();
+      if (this.available.has(k)) {
+        this.available.delete(k);
+        return parseKey(k);
+      }
+    }
+    const arr = [...this.available];
+    const k = arr[Math.floor(Math.random() * arr.length)];
+    this.available.delete(k);
+    return parseKey(k);
+  }
+
+  feedResult(r, c, result) {
+    if (result === 'hit') {
+      for (const [dr, dc] of [[-1,0],[1,0],[0,-1],[0,1]]) {
+        const rr = r + dr, cc = c + dc;
+        if (inBounds(rr, cc) && this.available.has(key(rr, cc))) {
+          this.targets.push(key(rr, cc));
+        }
+      }
+    }
+  }
+}
+
+// ======== RENDERING ========
+function buildGrid(gridEl, isEnemy) {
+  gridEl.innerHTML = '';
+  // Corner
+  const corner = document.createElement('div');
+  corner.className = 'grid-header';
+  gridEl.appendChild(corner);
+  // Col headers
+  for (let c = 0; c < SIZE; c++) {
+    const h = document.createElement('div');
+    h.className = 'grid-header';
+    h.textContent = c + 1;
+    gridEl.appendChild(h);
+  }
+  // Rows
+  for (let r = 0; r < SIZE; r++) {
+    // Row header
+    const rh = document.createElement('div');
+    rh.className = 'grid-header';
+    rh.textContent = String.fromCharCode(65 + r);
+    gridEl.appendChild(rh);
+    // Cells
+    for (let c = 0; c < SIZE; c++) {
+      const cell = document.createElement('div');
+      cell.className = 'cell';
+      cell.dataset.r = r;
+      cell.dataset.c = c;
+      cell.dataset.board = isEnemy ? 'enemy' : 'player';
+      gridEl.appendChild(cell);
+    }
+  }
+}
+
+function getCell(gridEl, r, c) {
+  // offset: 1 row of headers (SIZE+1 elements) + row header per row
+  const index = (SIZE + 1) + r * (SIZE + 1) + 1 + c;
+  return gridEl.children[index];
+}
+
+function renderPlayerBoard() {
+  const grid = document.getElementById('playerGrid');
+  for (let r = 0; r < SIZE; r++) {
+    for (let c = 0; c < SIZE; c++) {
+      const cell = getCell(grid, r, c);
+      const val = playerBoard[r][c];
+      cell.className = 'cell';
+      if (val === 'ship') cell.classList.add('ship');
+      else if (val === 'hit') {
+        cell.classList.add('hit');
+        // Check if part of sunk ship
+        if (isPartOfSunkShip(playerShips, r, c, cpuHits)) cell.classList.add('sunk');
+      }
+      else if (val === 'miss') cell.classList.add('miss');
+    }
+  }
+}
+
+function renderEnemyBoard() {
+  const grid = document.getElementById('enemyGrid');
+  for (let r = 0; r < SIZE; r++) {
+    for (let c = 0; c < SIZE; c++) {
+      const cell = getCell(grid, r, c);
+      const val = enemyView[r][c];
+      cell.className = 'cell';
+      if (val === 'hit') {
+        cell.classList.add('hit');
+        if (isPartOfSunkShip(cpuShips, r, c, playerHits)) cell.classList.add('sunk');
+      }
+      else if (val === 'miss') cell.classList.add('miss');
+      else if (phase === 'playing' && isPlayerTurn) cell.classList.add('clickable');
+    }
+  }
+}
+
+function isPartOfSunkShip(shipsList, r, c, hitsSet) {
+  for (const ship of shipsList) {
+    if (ship.coords.has(key(r, c)) && ship.sunk) return true;
+  }
+  return false;
+}
+
+function renderShipIndicators() {
+  const pVis = document.getElementById('playerShipsVis');
+  const cVis = document.getElementById('cpuShipsVis');
+  pVis.innerHTML = '';
+  cVis.innerHTML = '';
+  for (let i = 0; i < SHIPS.length; i++) {
+    // Player
+    const pd = document.createElement('div');
+    pd.className = 'ship-indicator' + (playerShips[i] && !playerShips[i].sunk ? ' alive' : '');
+    for (let j = 0; j < SHIPS[i]; j++) {
+      const dot = document.createElement('div');
+      dot.className = 'ship-dot';
+      pd.appendChild(dot);
+    }
+    pVis.appendChild(pd);
+
+    // CPU
+    const cd = document.createElement('div');
+    cd.className = 'ship-indicator' + (cpuShips[i] && !cpuShips[i].sunk ? ' alive' : '');
+    for (let j = 0; j < SHIPS[i]; j++) {
+      const dot = document.createElement('div');
+      dot.className = 'ship-dot';
+      cd.appendChild(dot);
+    }
+    cVis.appendChild(cd);
+  }
+}
+
+function updateStatus() {
+  document.getElementById('turnCount').textContent = turnNumber;
+  let pAlive = playerShips.filter(s => !s.sunk).length;
+  let cAlive = cpuShips.filter(s => !s.sunk).length;
+  document.getElementById('playerShipsLeft').textContent = pAlive;
+  document.getElementById('cpuShipsLeft').textContent = cAlive;
+}
+
+// ======== LOGGING ========
+function addLog(html) {
+  const container = document.getElementById('logContainer');
+  const entry = document.createElement('div');
+  entry.className = 'log-entry';
+  entry.innerHTML = html;
+  container.appendChild(entry);
+  container.scrollTop = container.scrollHeight;
+}
+
+// ======== SETUP PHASE ========
+function initSetup() {
+  playerBoard = createEmptyBoard();
+  playerShips = [];
+  currentShipIndex = 0;
+  horizontal = true;
+  updateSetupPhase();
+}
+
+function updateSetupPhase() {
+  const phaseEl = document.getElementById('phaseText');
+  if (currentShipIndex < SHIPS.length) {
+    phaseEl.textContent = `DESPLIEGUE — ${SHIP_NAMES[currentShipIndex]} (${SHIPS[currentShipIndex]} casillas) ${horizontal ? '→' : '↓'}`;
+    phaseEl.className = 'phase-text setup';
+  }
+}
+
+function toggleOrientation() {
+  horizontal = !horizontal;
+  updateSetupPhase();
+}
+
+function randomPlaceAll() {
+  playerBoard = createEmptyBoard();
+  playerShips = randomPlaceShips(playerBoard);
+  currentShipIndex = SHIPS.length;
+  renderPlayerBoard();
+  startGame();
+}
+
+function resetSetup() {
+  if (phase === 'gameover') {
+    location.reload();
+    return;
+  }
+  initSetup();
+  renderPlayerBoard();
+  renderEnemyBoard();
+  document.getElementById('setupControls').style.display = 'flex';
+  addLog('<span style="color:var(--accent2)">⟳ Despliegue reiniciado</span>');
+}
+
+function handleSetupClick(r, c) {
+  if (currentShipIndex >= SHIPS.length) return;
+  const len = SHIPS[currentShipIndex];
+  if (!canPlace(playerBoard, r, c, len, horizontal)) return;
+
+  const coords = placeShip(playerBoard, r, c, len, horizontal);
+  playerShips.push({ coords, sunk: false });
+  currentShipIndex++;
+
+  renderPlayerBoard();
+
+  if (currentShipIndex >= SHIPS.length) {
+    startGame();
+  } else {
+    updateSetupPhase();
+  }
+}
+
+function handleSetupHover(r, c) {
+  if (currentShipIndex >= SHIPS.length) return;
+  // Clear previous previews
+  const grid = document.getElementById('playerGrid');
+  grid.querySelectorAll('.cell').forEach(c => { c.classList.remove('preview', 'preview-invalid'); });
+
+  const len = SHIPS[currentShipIndex];
+  const dr = horizontal ? 0 : 1, dc = horizontal ? 1 : 0;
+  const valid = canPlace(playerBoard, r, c, len, horizontal);
+
+  for (let i = 0; i < len; i++) {
+    const rr = r + dr * i, cc = c + dc * i;
+    if (inBounds(rr, cc)) {
+      const cell = getCell(grid, rr, cc);
+      cell.classList.add(valid ? 'preview' : 'preview-invalid');
+    }
+  }
+}
+
+function clearPreview() {
+  const grid = document.getElementById('playerGrid');
+  grid.querySelectorAll('.cell').forEach(c => { c.classList.remove('preview', 'preview-invalid'); });
+}
+
+// ======== GAME PHASE ========
+function startGame() {
+  phase = 'playing';
+  document.getElementById('setupControls').style.display = 'none';
+
+  // Setup CPU
+  cpuBoard = createEmptyBoard();
+  cpuShips = randomPlaceShips(cpuBoard);
+  enemyView = createEmptyBoard();
+  cpuAI = new CPU();
+  playerHits = new Set();
+  cpuHits = new Set();
+  turnNumber = 0;
+  isPlayerTurn = true;
+
+  const phaseEl = document.getElementById('phaseText');
+  phaseEl.textContent = 'TU TURNO — Selecciona objetivo';
+  phaseEl.className = 'phase-text';
+
+  renderPlayerBoard();
+  renderEnemyBoard();
+  renderShipIndicators();
+  updateStatus();
+  addLog('<span style="color:var(--accent2)">▶ Combate iniciado. ¡Buena suerte, Capitán!</span>');
+}
+
+function handlePlayerShot(r, c) {
+  if (phase !== 'playing' || !isPlayerTurn) return;
+  if (enemyView[r][c] !== 'water') return;
+
+  turnNumber++;
+  const cell = cpuBoard[r][c];
+  let result, sunkShip = null;
+
+  if (cell === 'ship') {
+    cpuBoard[r][c] = 'hit';
+    enemyView[r][c] = 'hit';
+    playerHits.add(key(r, c));
+    result = 'hit';
+    // Check sunk
+    for (const ship of cpuShips) {
+      if (!ship.sunk && ship.coords.has(key(r, c))) {
+        const allHit = [...ship.coords].every(k => playerHits.has(k));
+        if (allHit) { ship.sunk = true; sunkShip = ship; }
+      }
+    }
+  } else {
+    cpuBoard[r][c] = 'miss';
+    enemyView[r][c] = 'miss';
+    result = 'miss';
+  }
+
+  renderEnemyBoard();
+  renderShipIndicators();
+  updateStatus();
+
+  const cs = coordStr(r, c);
+  if (result === 'hit' && sunkShip) {
+    const idx = cpuShips.indexOf(sunkShip);
+    addLog(`<span class="player-label">TÚ</span> → ${cs}: <span class="sunk-text">¡TOCADO Y HUNDIDO!</span> (${SHIP_NAMES[idx]})`);
+  } else if (result === 'hit') {
+    addLog(`<span class="player-label">TÚ</span> → ${cs}: <span class="hit-text">¡TOCADO!</span>`);
+  } else {
+    addLog(`<span class="player-label">TÚ</span> → ${cs}: <span class="miss-text">Agua</span>`);
+  }
+
+  // Check win
+  if (cpuShips.every(s => s.sunk)) {
+    endGame(true);
+    return;
+  }
+
+  // CPU turn
+  isPlayerTurn = false;
+  const phaseEl = document.getElementById('phaseText');
+  phaseEl.textContent = 'TURNO CPU — Analizando...';
+  phaseEl.className = 'phase-text enemy-turn';
+  renderEnemyBoard(); // remove clickable
+
+  setTimeout(cpuTurn, 800 + Math.random() * 600);
+}
+
+function cpuTurn() {
+  const [r, c] = cpuAI.nextShot();
+  const cell = playerBoard[r][c];
+  let result, sunkShip = null;
+
+  if (cell === 'ship') {
+    playerBoard[r][c] = 'hit';
+    cpuHits.add(key(r, c));
+    result = 'hit';
+    cpuAI.feedResult(r, c, 'hit');
+    for (const ship of playerShips) {
+      if (!ship.sunk && ship.coords.has(key(r, c))) {
+        const allHit = [...ship.coords].every(k => cpuHits.has(k));
+        if (allHit) { ship.sunk = true; sunkShip = ship; }
+      }
+    }
+  } else {
+    playerBoard[r][c] = 'miss';
+    result = 'miss';
+    cpuAI.feedResult(r, c, 'miss');
+  }
+
+  renderPlayerBoard();
+  renderShipIndicators();
+  updateStatus();
+
+  const cs = coordStr(r, c);
+  if (result === 'hit' && sunkShip) {
+    const idx = playerShips.indexOf(sunkShip);
+    addLog(`<span class="cpu-label">CPU</span> → ${cs}: <span class="sunk-text">¡TOCADO Y HUNDIDO!</span> (${SHIP_NAMES[idx]})`);
+  } else if (result === 'hit') {
+    addLog(`<span class="cpu-label">CPU</span> → ${cs}: <span class="hit-text">¡TOCADO!</span>`);
+  } else {
+    addLog(`<span class="cpu-label">CPU</span> → ${cs}: <span class="miss-text">Agua</span>`);
+  }
+
+  // Check loss
+  if (playerShips.every(s => s.sunk)) {
+    endGame(false);
+    return;
+  }
+
+  isPlayerTurn = true;
+  const phaseEl = document.getElementById('phaseText');
+  phaseEl.textContent = 'TU TURNO — Selecciona objetivo';
+  phaseEl.className = 'phase-text';
+  renderEnemyBoard();
+}
+
+function endGame(won) {
+  phase = 'gameover';
+  const overlay = document.getElementById('gameOverOverlay');
+  overlay.classList.add('active');
+  overlay.classList.add(won ? 'win' : 'lose');
+  document.getElementById('gameOverTitle').textContent = won ? '¡VICTORIA!' : 'DERROTA';
+  document.getElementById('gameOverSub').textContent = won
+    ? `Flota enemiga destruida en ${turnNumber} turnos`
+    : `Tu flota fue aniquilada en el turno ${turnNumber}`;
+}
+
+// ======== EVENT LISTENERS ========
+document.getElementById('playerGrid').addEventListener('click', e => {
+  const cell = e.target.closest('.cell');
+  if (!cell || phase !== 'setup') return;
+  handleSetupClick(+cell.dataset.r, +cell.dataset.c);
+});
+
+document.getElementById('playerGrid').addEventListener('mousemove', e => {
+  const cell = e.target.closest('.cell');
+  if (!cell || phase !== 'setup') return;
+  handleSetupHover(+cell.dataset.r, +cell.dataset.c);
+});
+
+document.getElementById('playerGrid').addEventListener('mouseleave', () => {
+  if (phase === 'setup') clearPreview();
+});
+
+document.getElementById('enemyGrid').addEventListener('click', e => {
+  const cell = e.target.closest('.cell');
+  if (!cell || phase !== 'playing' || !isPlayerTurn) return;
+  handlePlayerShot(+cell.dataset.r, +cell.dataset.c);
+});
+
+// ======== INIT ========
+buildGrid(document.getElementById('playerGrid'), false);
+buildGrid(document.getElementById('enemyGrid'), true);
+enemyView = createEmptyBoard();
+initSetup();
+renderPlayerBoard();
+renderEnemyBoard();
+addLog('<span style="color:var(--accent)">⚓ Sistema Naval inicializado. Despliega tu flota.</span>');
+addLog('<span style="opacity:0.5">Haz clic en tu tablero para colocar barcos o usa "Aleatorio".</span>');
+</script>
+
+</body>
+</html>
